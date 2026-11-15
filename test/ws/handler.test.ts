@@ -154,7 +154,7 @@ describe("WebSocket handler", () => {
     const msg = await waitForMessage(ws, "joined");
     expect(msg.adventure.id).toBe(adventureId);
     expect(msg.adventure.name).toBe("Test Adventure");
-    expect(Array.isArray(msg.tokens)).toBe(true);
+    expect(Array.isArray(msg.playerTokens)).toBe(true);
   });
 
   describe("who may open the GM connection (#56)", () => {
@@ -209,8 +209,8 @@ describe("WebSocket handler", () => {
     );
     const msg = await waitForMessage(ws, "joined");
     expect(msg.adventure.id).toBe(adventureId);
-    expect(msg.tokens.length).toBeGreaterThan(0);
-    const token = msg.tokens.find((t: any) => t.name === "Alice");
+    expect(msg.playerTokens.length).toBeGreaterThan(0);
+    const token = msg.playerTokens.find((t: any) => t.name === "Alice");
     expect(token).toBeDefined();
     expect(token.color).toBe("#ff0000");
   });
@@ -228,7 +228,7 @@ describe("WebSocket handler", () => {
       })
     );
     const msg = await waitForMessage(ws, "joined");
-    const mine = msg.tokens.find((t: any) => t.id === msg.yourTokenId);
+    const mine = msg.playerTokens.find((t: any) => t.id === msg.yourTokenId);
 
     expect(mine).toBeDefined();
     expect(mine.x === 0 && mine.y === 0).toBe(false);
@@ -251,7 +251,7 @@ describe("WebSocket handler", () => {
       })
     );
     const joined = await waitForMessage(player, "joined");
-    const mine = joined.tokens.find((t: any) => t.id === joined.yourTokenId);
+    const mine = joined.playerTokens.find((t: any) => t.id === joined.yourTokenId);
     const asGmSeesIt = (await tokenAddedPromise).token;
 
     expect(asGmSeesIt.id).toBe(mine.id);
@@ -279,7 +279,7 @@ describe("WebSocket handler", () => {
       })
     );
     const rejoined = await waitForMessage(again, "joined");
-    const mine = rejoined.tokens.find((t: any) => t.id === tokenId);
+    const mine = rejoined.playerTokens.find((t: any) => t.id === tokenId);
 
     expect(mine.x).toBe(77);
     expect(mine.y).toBe(33);
@@ -403,7 +403,7 @@ describe("WebSocket handler", () => {
       })
     );
     const joinedMsg = await waitForMessage(player, "joined");
-    const tokenId = joinedMsg.tokens.find((t: any) => t.name === "Alice").id;
+    const tokenId = joinedMsg.playerTokens.find((t: any) => t.name === "Alice").id;
 
     const gmMovedPromise = waitForMessage(gm, "token:moved");
     const playerMovedPromise = waitForMessage(player, "token:moved");
@@ -437,7 +437,7 @@ describe("WebSocket handler", () => {
       })
     );
     const joined1 = await waitForMessage(player1, "joined");
-    const alice = joined1.tokens.find((t: any) => t.name === "Alice");
+    const alice = joined1.playerTokens.find((t: any) => t.name === "Alice");
 
     const player2 = track(
       await connectWS(ts.wsUrl, {
@@ -481,10 +481,10 @@ describe("WebSocket handler", () => {
     gm.send(JSON.stringify({ type: "map:switch", imageId }));
 
     const gmSwitched = await gmSwitchedPromise;
-    expect(gmSwitched.imageId).toBe(imageId);
+    expect(gmSwitched.page.imageId).toBe(imageId);
 
     const playerSwitched = await playerSwitchedPromise;
-    expect(playerSwitched.imageId).toBe(imageId);
+    expect(playerSwitched.page.imageId).toBe(imageId);
   });
 
   it("GM sends map:unpresent → all clients hear it and nothing is presented", async () => {
@@ -595,7 +595,7 @@ describe("WebSocket handler", () => {
       })
     );
     const joinedMsg = await waitForMessage(player, "joined");
-    const tokenId = joinedMsg.tokens.find((t: any) => t.name === "Alice").id;
+    const tokenId = joinedMsg.playerTokens.find((t: any) => t.name === "Alice").id;
 
     // Wait for gm to receive player:joined before disconnecting
     await playerJoinedPromise;
@@ -644,11 +644,11 @@ describe("WebSocket handler", () => {
     const joined = await waitForMessage(player, "joined");
 
     // Should have the fog mask
-    expect(joined.fogMask).not.toBeNull();
-    expect(typeof joined.fogMask).toBe("string");
+    expect(joined.page.fogMask).not.toBeNull();
+    expect(typeof joined.page.fogMask).toBe("string");
 
     // Should have existing tokens (Alice's token was just created, at minimum)
-    expect(joined.tokens.length).toBeGreaterThan(0);
+    expect(joined.playerTokens.length).toBeGreaterThan(0);
   });
 
   it("Fog mask survives flush", async () => {
@@ -698,7 +698,7 @@ describe("WebSocket handler", () => {
       })
     );
     const joined = await waitForMessage(player, "joined");
-    const mine = joined.tokens.find((t: { id: string }) => t.id === joined.yourTokenId);
+    const mine = joined.playerTokens.find((t: { id: string }) => t.id === joined.yourTokenId);
     const tokenSize = getAdventure(ts.db, adventureId)!.token_size;
     expect(Math.hypot(mine.x - 700, mine.y - 500)).toBeLessThanOrEqual(ringRadius(1, tokenSize) + 1);
   });
@@ -862,8 +862,8 @@ describe("WebSocket handler", () => {
       await connectWS(ts.wsUrl, { adventureId, role: "gm" }, gmCookie)
     );
     const joined = await waitForMessage(gm2, "joined");
-    expect(joined.fogMask).not.toBeNull();
-    expect(typeof joined.fogMask).toBe("string");
+    expect(joined.page.fogMask).not.toBeNull();
+    expect(typeof joined.page.fogMask).toBe("string");
   });
 
   it("Ping/pong works", async () => {
@@ -1174,6 +1174,29 @@ describe("WebSocket handler", () => {
       return { gm, player: ws };
     }
 
+    it("a joining player is handed the presented page's monsters and none from a page in preparation", async () => {
+      createToken(ts.db, { adventureId, name: "Ork", color: "#c0392b", tokenType: "monster", x: 10, y: 10, imageId });
+      createToken(ts.db, { adventureId, name: "Ogre", color: "#c0392b", tokenType: "monster", x: 10, y: 10, imageId: prepImageId });
+
+      const player = track(
+        await connectWS(ts.wsUrl, { adventureId, role: "player", playerLink, playerName: "Alice", playerColor: "#ff0000" })
+      );
+      const joined = await waitForMessage(player, "joined");
+      expect(joined.page.imageId).toBe(imageId);
+      expect(joined.page.gmTokens.map((t: { name: string }) => t.name)).toEqual(["Ork"]);
+      expect(joined.playerTokens.map((t: { name: string }) => t.name)).toEqual(["Alice"]);
+    });
+
+    it("a player joining an empty table is handed no page", async () => {
+      ts.db.run(`UPDATE adventures SET active_image_id = NULL WHERE id = ?`, [adventureId]);
+      createToken(ts.db, { adventureId, name: "Ork", color: "#c0392b", tokenType: "monster", x: 10, y: 10, imageId });
+
+      const player = track(
+        await connectWS(ts.wsUrl, { adventureId, role: "player", playerLink, playerName: "Alice", playerColor: "#ff0000" })
+      );
+      expect((await waitForMessage(player, "joined")).page).toBeNull();
+    });
+
     it("a stroke on a page that is not presented is stored and never published", async () => {
       const { gm, player } = await connectGmAnd("Alice");
       const heard = record(player);
@@ -1243,8 +1266,8 @@ describe("WebSocket handler", () => {
       gm.send(JSON.stringify({ type: "map:switch", imageId: prepImageId }));
       const msg = await switched;
 
-      expect(msg.imageId).toBe(prepImageId);
-      expect(typeof msg.fogMask).toBe("string");
+      expect(msg.page.imageId).toBe(prepImageId);
+      expect(typeof msg.page.fogMask).toBe("string");
       // The mask the player is handed is the one the GM prepared, not the untouched blob.
       await ts.fog.flushAll();
       expect(isRevealed((await loadFogMask(ts.db, prepImageId))!, 50, 50)).toBe(true);
@@ -1314,7 +1337,7 @@ describe("WebSocket handler", () => {
 
       const switched = waitForMessage(player, "map:switched");
       gm.send(JSON.stringify({ type: "map:switch", imageId: prepImageId }));
-      expect((await switched).gmTokens.map((t: any) => t.name)).toEqual(["Ogre"]);
+      expect((await switched).page.gmTokens.map((t: any) => t.name)).toEqual(["Ogre"]);
     });
 
     it("placing a monster on the presented page still reaches the players", async () => {
@@ -1711,7 +1734,7 @@ describe("WebSocket handler", () => {
       })
     );
     const joined = await waitForMessage(player, "joined");
-    const tokenId = joined.tokens.find((t: any) => t.name === name).id;
+    const tokenId = joined.playerTokens.find((t: any) => t.name === name).id;
     return { gm, player, tokenId };
   }
 
@@ -1899,7 +1922,7 @@ describe("WebSocket handler", () => {
       })
     );
     const firstJoined = await waitForMessage(first, "joined");
-    const firstId = firstJoined.tokens.find((t: any) => t.name === "Darian").id;
+    const firstId = firstJoined.playerTokens.find((t: any) => t.name === "Darian").id;
     const moved = waitForMessage(gm, "token:moved");
     first.send(JSON.stringify({ type: "token:move", tokenId: firstId, x: 90, y: 90 }));
     await moved;
@@ -1912,7 +1935,7 @@ describe("WebSocket handler", () => {
       })
     );
     const lateJoined = await waitForMessage(late, "joined");
-    const lateId = lateJoined.tokens.find((t: any) => t.name === "Icegrimm").id;
+    const lateId = lateJoined.playerTokens.find((t: any) => t.name === "Icegrimm").id;
 
     const token = getTokensByAdventure(ts.db, adventureId).find((t) => t.id === lateId)!;
     // Near the entrance, and nowhere near the party in the far corner.
@@ -2332,7 +2355,7 @@ describe("WebSocket handler", () => {
         })
       );
       const joined = await waitForMessage(again, "joined");
-      expect(joined.declarations.map((d: any) => d.id)).toEqual([declarationId]);
+      expect(joined.page.declarations.map((d: any) => d.id)).toEqual([declarationId]);
     });
 
     it("a page switch hides the fight, and coming back shows it again", async () => {
@@ -2346,11 +2369,11 @@ describe("WebSocket handler", () => {
 
       const away = waitForMessage(alice.ws, "map:switched");
       gm.send(JSON.stringify({ type: "map:switch", imageId: prepImageId }));
-      expect((await away).declarations).toEqual([]);
+      expect((await away).page.declarations).toEqual([]);
 
       const back = waitForMessage(alice.ws, "map:switched");
       gm.send(JSON.stringify({ type: "map:switch", imageId }));
-      expect((await back).declarations.map((d: any) => d.id)).toEqual([declarationId]);
+      expect((await back).page.declarations.map((d: any) => d.id)).toEqual([declarationId]);
     });
 
     it("nothing can be declared while nothing is on the table", async () => {
@@ -2777,8 +2800,8 @@ describe("WebSocket handler", () => {
     it("two players joining one after the other do not land on the same spot", async () => {
       const alice = await connectPlayer("Alice");
       const bob = await connectPlayer("Bob");
-      const a = alice.joined.tokens.find((t: any) => t.id === alice.tokenId);
-      const b = bob.joined.tokens.find((t: any) => t.id === bob.tokenId);
+      const a = alice.joined.playerTokens.find((t: any) => t.id === alice.tokenId);
+      const b = bob.joined.playerTokens.find((t: any) => t.id === bob.tokenId);
       expect([a.x, a.y]).not.toEqual([b.x, b.y]);
     });
 

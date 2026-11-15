@@ -10,7 +10,8 @@ import { createViewport } from './viewport';
 import { initVeil } from './veil';
 import * as api from './api';
 import type { FogStroke } from './canvas';
-import type { Declaration } from '../../src/types';
+import type { Declaration, Token } from '../../src/types';
+import type { PresentedPage } from '../../src/ws/messages';
 
 // --- Resolve entry mode ---
 const fragment = new URLSearchParams(location.hash.slice(1));
@@ -420,36 +421,36 @@ function startPlayer(adventureId: string, playerLink: string, playerName: string
     return true;
   }
 
+  /**
+   * Puts the presented page on this screen, or takes it off when `page` is null: the map and its
+   * fog first, then the party where the server stood them, then the page's monsters and its fight.
+   * Joining, switching and unpresenting all end here, so a new kind of page state is drawn in this
+   * one place. Resolves whether a map is on screen.
+   */
+  async function showPage(page: PresentedPage | null, party: Token[]): Promise<boolean> {
+    activeImageId = page?.imageId ?? null;
+    let drawn = false;
+    if (page && await drawMap(page.imageId)) {
+      viewport.resetView();
+      if (typeof page.fogMask === 'string') await canvasCtrl.applyFogMask(page.fogMask);
+      drawn = true;
+    }
+    // Upserted, not moved: on a join the party is new to this layer, on a switch it is not.
+    for (const token of party) tokenCtrl.addToken(token);
+    tokenCtrl.render();
+    // Monsters belong to one page, so the previous page's leave with it.
+    gmTokenCtrl.clear();
+    for (const token of page?.gmTokens ?? []) gmTokenCtrl.addToken(token);
+    // After the tokens: a pip is drawn in its attacker's colour, read off their token.
+    declarations.replace(page?.declarations ?? []);
+    return drawn;
+  }
+
   ws.on('joined', async (msg) => {
     const adv = msg.adventure;
     document.title = `${adv.name} — Player`;
-    activeImageId = adv.activeImageId;
     tokenRadius = adv.tokenSize ?? 20;
     ownTokenId = typeof msg.yourTokenId === 'string' ? msg.yourTokenId : null;
-
-    let mapLoaded = false;
-    if (activeImageId && await drawMap(activeImageId)) {
-      viewport.resetView();
-      if (typeof msg.fogMask === 'string') {
-        await canvasCtrl.applyFogMask(msg.fogMask);
-      }
-      mapLoaded = true;
-    }
-
-    // The name alone. A player checks this screen to know they joined the right table, and a
-    // greeting above it only competes with the one word that answers that.
-    waitingTitle.textContent = adv.name;
-    showWaiting(!mapLoaded);
-
-    const tokens = msg.tokens;
-    for (const token of tokens) {
-      if (token.token_type === 'monster' || token.token_type === 'npc') {
-        gmTokenCtrl.addToken(token);
-      } else {
-        tokenCtrl.addToken(token);
-      }
-    }
-
     if (ownTokenId) {
       const tid = ownTokenId;
       tokenCtrl.enableDrag(tid, (x, y) => {
@@ -457,9 +458,10 @@ function startPlayer(adventureId: string, playerLink: string, playerName: string
       });
     }
 
-    tokenCtrl.render();
-    // After the tokens: a pip is drawn in its attacker's colour, read off their token.
-    declarations.replace(msg.declarations);
+    // The name alone. A player checks this screen to know they joined the right table, and a
+    // greeting above it only competes with the one word that answers that.
+    waitingTitle.textContent = adv.name;
+    showWaiting(!(await showPage(msg.page, msg.playerTokens)));
   });
 
   ws.on('fog:stroke', (msg) => {
@@ -562,39 +564,18 @@ function startPlayer(adventureId: string, playerLink: string, playerName: string
   });
 
   ws.on('map:switched', async (msg) => {
-    activeImageId = msg.imageId;
     pingCtrl.clear();
     tokenMenu.select(null);
-    if (await drawMap(msg.imageId)) {
-      viewport.resetView();
-      if (typeof msg.fogMask === 'string') {
-        await canvasCtrl.applyFogMask(msg.fogMask);
-      }
-      // Ordered after the image and its fog, so the map is never revealed half-drawn.
-      showWaiting(false);
-    }
-    // The server moves the party onto the new map's start point.
-    const movedPlayers = msg.playerTokens;
-    for (const t of movedPlayers ?? []) {
-      tokenCtrl.moveToken(t.id, t.x, t.y);
-    }
-    tokenCtrl.render();
-    // Swap GM tokens for the new map
-    gmTokenCtrl.clear();
-    const newGmTokens = msg.gmTokens;
-    for (const t of newGmTokens ?? []) gmTokenCtrl.addToken(t);
-    // A fight belongs to the page it was declared on, so the new page brings its own or none.
-    declarations.replace(msg.declarations);
+    // The server has already stood the party on the new map. Lifted only once the image and its
+    // fog are drawn, so the map is never revealed half-drawn.
+    if (await showPage(msg.page, msg.playerTokens)) showWaiting(false);
   });
 
-  ws.on('map:unpresented', () => {
-    activeImageId = null;
+  ws.on('map:unpresented', async () => {
     pingCtrl.clear();
     tokenMenu.select(null);
-    declarations.replace([]);
-    // Monsters belong to the page that just left. Player tokens stay in the layer: the party did
-    // not move, and the next page presented decides where they stand.
-    gmTokenCtrl.clear();
+    // No party: it did not move, and the next page presented decides where it stands.
+    await showPage(null, []);
     showWaiting(true);
   });
 

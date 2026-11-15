@@ -248,14 +248,29 @@ export type ClientMessage =
 
 // ---- Server → Client ----
 
+/**
+ * Everything the table is shown of the presented page. Built in one place, `pageForTable` in
+ * ws/handler.ts, and read in one place, `showPage` in player.ts — so a new kind of page state is
+ * added there and nowhere else. Another page's monsters and declarations are never in it.
+ */
+export interface PresentedPage {
+  imageId: string;
+  /** Null for a map whose size never parsed: it has no mask (#10). */
+  fogMask: string | null;
+  /** Monsters and NPCs standing on the page. */
+  gmTokens: Token[];
+  /** The fight on this page, so a reload or a return draws it again. */
+  declarations: Declaration[];
+}
+
 export interface JoinedMessage {
   type: "joined";
-  adventure: { id: string; name: string; activeImageId: string | null; tokenSize: number };
-  tokens: Token[];
-  fogMask: string | null;
+  adventure: { id: string; name: string; tokenSize: number };
+  /** The party. Player tokens belong to the adventure and stand on whatever is presented. */
+  playerTokens: Token[];
+  /** Null when nothing is on the table. */
+  page: PresentedPage | null;
   yourTokenId?: string;
-  /** Standing on the presented page. Empty when there is none, so a reload draws the fight again. */
-  declarations: Declaration[];
 }
 
 export interface FogStrokeBroadcast {
@@ -326,14 +341,9 @@ export interface MapUnpresentedMessage {
 
 export interface MapSwitchedMessage {
   type: "map:switched";
-  imageId: string;
-  fogMask: string | null;
-  /** GM tokens belonging to the new map. */
-  gmTokens: Token[];
+  page: PresentedPage;
   /** Player tokens, repositioned onto the new map's start point. */
   playerTokens: Token[];
-  /** The new page's declarations. The previous page's are hidden by being absent from this list. */
-  declarations: Declaration[];
 }
 
 /** GM-only. Sent for both a move and a lock, so one message carries the whole state. */

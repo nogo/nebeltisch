@@ -491,7 +491,7 @@ ws.on('joined', async (msg) => {
     inviteUrl = `${location.origin}/join/${encodeURIComponent(advData.player_link)}`;
   } catch {}
 
-  activeImageId = adv.activeImageId;
+  activeImageId = msg.page?.imageId ?? null;
   imageList = await api.listImages(adventureId);
   renderPages();
 
@@ -501,11 +501,9 @@ ws.on('joined', async (msg) => {
 
   // Only the party. Monsters and NPCs are per page and `focusPage` above has already loaded the
   // ones standing on the page the GM landed on.
-  for (const token of msg.tokens) {
-    if (token.token_type !== 'monster' && token.token_type !== 'npc') tokenCtrl.addToken(token);
-  }
+  for (const token of msg.playerTokens) tokenCtrl.addToken(token);
   // After the tokens: a pip is drawn in its attacker's colour, which is read off their token.
-  declarations.replace(msg.declarations);
+  declarations.replace(msg.page?.declarations ?? []);
   renderDeclarationControls();
 
   syncStartPointFromImageList();
@@ -634,7 +632,7 @@ function deactivatePlaceMode() {
 }
 
 ws.on('map:switched', async (msg) => {
-  activeImageId = msg.imageId;
+  activeImageId = msg.page.imageId;
   pingCtrl.clear();
 
   imageList = await api.listImages(adventureId);
@@ -644,7 +642,7 @@ ws.on('map:switched', async (msg) => {
   // changes nothing — `map:switch` only ever carries `selectedImageId`, so the page is already
   // the selected one. A second GM device is pulled along with it; that is out of scope under
   // `No CRDT` (#51), not an oversight. `focusPage` owns the GM token layer, so the new page's
-  // monsters come with it and `msg.gmTokens` is the player client's copy of the same thing.
+  // monsters come with it and `msg.page.gmTokens` is the player client's copy of the same thing.
   await focusPage(activeImageId);
   framePage(activeImageId);
 
@@ -653,7 +651,7 @@ ws.on('map:switched', async (msg) => {
   for (const t of movedPlayers ?? []) tokenCtrl.moveToken(t.id, t.x, t.y);
   tokenCtrl.render();
   // A fight belongs to the page it was declared on, so the new page brings its own or none.
-  declarations.replace(msg.declarations);
+  declarations.replace(msg.page.declarations);
   renderDeclarationControls();
 });
 

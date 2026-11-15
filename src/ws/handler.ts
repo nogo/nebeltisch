@@ -1,9 +1,9 @@
 import type { Database } from "bun:sqlite";
 import type { Server, ServerWebSocket } from "bun";
 import type { WsData, Token } from "../types";
-import type { ServerMessage } from "./messages";
+import type { PresentedPage, ServerMessage } from "./messages";
 import type { ServerDeps } from "../deps";
-import type { FogSession } from "../fog/session";
+import type { AdventureFog, FogSession } from "../fog/session";
 import { getAdventure, getAdventureByPlayerLink, isGm, setActiveImage, setTokenSize } from "../db/adventures";
 import { getImage, imageBelongsToAdventure, setStartPoint, setStartLocked } from "../db/images";
 import { repairImageDimensions } from "../images";
@@ -37,12 +37,8 @@ function placeArrivingToken(
   adventure: { active_image_id: string | null; token_size?: number },
   existingCount: number
 ): { x: number; y: number } {
-  if (adventure.active_image_id) {
-    const img = getSizedImage(db, adventure.active_image_id, uploadsDir);
-    if (img && img.width > 0 && img.height > 0) {
-      return arrivalPosition(existingCount, img, adventure.token_size ?? 20);
-    }
-  }
+  const page = adventure.active_image_id ? sizedPage(db, adventure.active_image_id, uploadsDir) : null;
+  if (page) return arrivalPosition(existingCount, page, adventure.token_size ?? 20);
   // No page to stand on: near the corner, jittered so arrivals do not stack.
   const angle = Math.random() * Math.PI * 2;
   const radius = 40 + Math.random() * 40;
@@ -53,16 +49,30 @@ function placeArrivingToken(
 }
 
 /**
- * A page row, with its size read from the file first when the upload stored none. Landing needs
- * the size to find the centre and to keep the ring inside the page.
+ * A page the party can land on: its row, with the size read from the file first when the upload
+ * stored none. Null when the size cannot be read at all — landing needs it to find the centre and
+ * to keep the ring inside the page.
  */
-function getSizedImage(db: Database, imageId: string, uploadsDir: string) {
+function sizedPage(db: Database, imageId: string, uploadsDir: string) {
+  repairImageDimensions(db, imageId, uploadsDir); // a no-op once the size is stored
   const image = getImage(db, imageId);
-  if (image && (image.width === 0 || image.height === 0) && uploadsDir) {
-    repairImageDimensions(db, imageId, uploadsDir);
-    return getImage(db, imageId) ?? image;
+  return image && image.width > 0 && image.height > 0 ? image : null;
+}
+
+/** What the table is shown of a page when it goes on the table, on a join or a switch. */
+async function pageForTable(db: Database, fog: AdventureFog, adventureId: string, imageId: string): Promise<PresentedPage> {
+  let fogMask: string | null = null;
+  try {
+    fogMask = await (await fog.open(imageId)).toBase64();
+  } catch {
+    // A map whose size never parsed has no mask to open (#10). It is still presented.
   }
-  return image;
+  return {
+    imageId,
+    fogMask,
+    gmTokens: getGmTokensByImage(db, adventureId, imageId),
+    declarations: getDeclarationsByImage(db, imageId),
+  };
 }
 
 // ---- Roster helpers ----
@@ -308,35 +318,13 @@ export function createWsHandlers(deps: ServerDeps) {
         playerTokens = getPlayerTokensByAdventure(db, adventureId);
       }
 
-      const gmTokens = adventure.active_image_id
-        ? getGmTokensByImage(db, adventureId, adventure.active_image_id)
-        : [];
-      const tokens = [...playerTokens, ...gmTokens];
-
-      let fogMask: string | null = null;
-      if (adventure.active_image_id) {
-        try {
-          fogMask = await (await fog.open(adventure.active_image_id)).toBase64();
-        } catch {
-          fogMask = null;
-        }
-      }
-
       ws.send(
         serializeMessage({
           type: "joined",
-          adventure: {
-            id: adventure.id,
-            name: adventure.name,
-            activeImageId: adventure.active_image_id,
-            tokenSize: adventure.token_size,
-          },
-          tokens,
-          fogMask,
+          adventure: { id: adventure.id, name: adventure.name, tokenSize: adventure.token_size },
+          playerTokens,
+          page: adventure.active_image_id ? await pageForTable(db, fog, adventureId, adventure.active_image_id) : null,
           yourTokenId: tokenId,
-          declarations: adventure.active_image_id
-            ? getDeclarationsByImage(db, adventure.active_image_id)
-            : [],
         })
       );
 
@@ -493,12 +481,12 @@ export function createWsHandlers(deps: ServerDeps) {
             // land outside a smaller one, where nobody can select them.
             let playerTokens = getPlayerTokensByAdventure(db, adventureId);
             if (prevImageId !== msg.imageId && playerTokens.length > 0) {
-              const image = getSizedImage(db, msg.imageId, uploadsDir);
-              if (image && image.width > 0 && image.height > 0) {
+              const page = sizedPage(db, msg.imageId, uploadsDir);
+              if (page) {
                 const landed = landParty(
                   playerTokens.map((t) => t.id),
                   getRememberedPositions(db, msg.imageId),
-                  image,
+                  page,
                   getAdventure(db, adventureId)?.token_size ?? 20
                 );
                 for (const [tokenId, pos] of landed) {
@@ -512,20 +500,10 @@ export function createWsHandlers(deps: ServerDeps) {
               }
             }
 
-            let fogMask: string | null = null;
-            try {
-              fogMask = await (await fog.open(msg.imageId)).toBase64();
-            } catch {
-              fogMask = null;
-            }
-            const newGmTokens = getGmTokensByImage(db, adventureId, msg.imageId);
             const switched = serializeMessage({
               type: "map:switched",
-              imageId: msg.imageId,
-              fogMask,
-              gmTokens: newGmTokens,
+              page: await pageForTable(db, fog, adventureId, msg.imageId),
               playerTokens,
-              declarations: getDeclarationsByImage(db, msg.imageId),
             });
             ws.send(switched);
             ws.publish(topic, switched);
