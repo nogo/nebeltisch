@@ -506,8 +506,8 @@ const strokes: Check = (v) =>
  * The shape of every client message. A message type missing here, or a field of one, is a compile
  * error — so a new message cannot reach a handler unchecked.
  *
- * Shape only: whether the sender may do it, and whether a number is in the table's range, stay
- * with the handler that knows the rule.
+ * Shape only. Which role may send it is `SENDERS`; whether this sender owns what it names, and
+ * whether a number is in the table's range, stay with the handler that knows the rule.
  */
 const SHAPES: { [T in ClientMessage["type"]]: ShapeOf<Extract<ClientMessage, { type: T }>> } = {
   join: {
@@ -548,6 +548,46 @@ const SHAPES: { [T in ClientMessage["type"]]: ShapeOf<Extract<ClientMessage, { t
   "declaration:damage": { declarationId: id, damage: finite },
   "declaration:clear": {},
 };
+
+/**
+ * Which role may send each message. A message type missing here is a compile error, so a new
+ * message cannot reach a handler before somebody has decided who may send it.
+ *
+ * `gm`: refused from a player before any handler runs. `anyone`: the handler checks ownership
+ * itself — the token is theirs, the declaration was theirs to make or to answer.
+ */
+const SENDERS: { [T in ClientMessage["type"]]: "gm" | "anyone" } = {
+  join: "anyone",
+  "fog:stroke": "gm",
+  "fog:stroke:batch": "gm",
+  "fog:action:end": "gm",
+  "fog:undo": "gm",
+  "fog:redo": "gm",
+  "fog:history:query": "gm",
+  "token:move": "anyone",
+  "map:switch": "gm",
+  "map:unpresent": "gm",
+  "player:remove": "gm",
+  ping: "anyone",
+  "ping:map": "anyone",
+  "map:start_point": "gm",
+  "map:start_point:lock": "gm",
+  "settings:update": "gm",
+  "gm_token:place": "gm",
+  "gm_token:remove": "gm",
+  "gm_token:rename": "gm",
+  "gm_token:state": "gm",
+  "declaration:open": "anyone",
+  "declaration:retract": "anyone",
+  "declaration:answer": "anyone",
+  "declaration:damage": "anyone",
+  "declaration:clear": "gm",
+};
+
+/** Whether a connection with this role may send this message at all. */
+export function maySend(role: "gm" | "player", type: ClientMessage["type"]): boolean {
+  return role === "gm" || SENDERS[type] === "anyone";
+}
 
 export type ParseResult = { message: ClientMessage } | { error: string };
 

@@ -18,7 +18,7 @@ import {
   getGmSocketsForAdventure,
 } from "./connections";
 import { openDeclaration, getDeclaration, getDeclarationsByImage, getResolvedByImage, deleteDeclaration, answerDeclaration, setDeclarationDamage } from "../db/declarations";
-import { parseMessage, serializeMessage } from "./messages";
+import { maySend, parseMessage, serializeMessage } from "./messages";
 import { currentUser, fromOwnSite } from "../auth/session";
 import { arrivalPosition, landParty } from "../rules/landing";
 import { reachesTable } from "../rules/audience";
@@ -389,6 +389,10 @@ export function createWsHandlers(deps: ServerDeps) {
         return;
       }
       const msg = parsed.message;
+      if (!maySend(conn.role, msg.type)) {
+        refuse(ws, "Only the GM can do that");
+        return;
+      }
 
       const { adventureId } = conn;
       const topic = `adventure:${adventureId}`;
@@ -404,10 +408,6 @@ export function createWsHandlers(deps: ServerDeps) {
           }
 
           case "fog:stroke": {
-            if (conn.role !== "gm") {
-              refuse(ws, "Only GM can send fog strokes");
-              break;
-            }
             if (!imageBelongsToAdventure(db, msg.imageId, adventureId)) {
               refuse(ws, "No such page");
               break;
@@ -428,10 +428,6 @@ export function createWsHandlers(deps: ServerDeps) {
           }
 
           case "fog:stroke:batch": {
-            if (conn.role !== "gm") {
-              refuse(ws, "Only GM can send fog strokes");
-              break;
-            }
             if (!imageBelongsToAdventure(db, msg.imageId, adventureId)) {
               refuse(ws, "No such page");
               break;
@@ -475,10 +471,6 @@ export function createWsHandlers(deps: ServerDeps) {
           }
 
           case "settings:update": {
-            if (conn.role !== "gm") {
-              refuse(ws, "Only GM can change settings");
-              break;
-            }
             const newSize = Math.min(100, Math.max(5, Math.round(msg.tokenSize)));
             setTokenSize(db, adventureId, newSize);
             const settingsMsg = serializeMessage({ type: "settings:updated", tokenSize: newSize });
@@ -488,10 +480,6 @@ export function createWsHandlers(deps: ServerDeps) {
           }
 
           case "map:switch": {
-            if (conn.role !== "gm") {
-              refuse(ws, "Only GM can switch maps");
-              break;
-            }
             const prevImageId = presentedPage(db, adventureId);
             try {
               setActiveImage(db, adventureId, msg.imageId);
@@ -552,10 +540,6 @@ export function createWsHandlers(deps: ServerDeps) {
           }
 
           case "map:unpresent": {
-            if (conn.role !== "gm") {
-              refuse(ws, "Only GM can clear the table");
-              break;
-            }
             setActiveImage(db, adventureId, null);
             // No token is moved and no fog is touched. Taking a page off the table is about what the
             // players are shown, and everything prepared on that page is waiting when it returns.
@@ -566,10 +550,6 @@ export function createWsHandlers(deps: ServerDeps) {
           }
 
           case "map:start_point": {
-            if (conn.role !== "gm") {
-              refuse(ws, "Only GM can set the start point");
-              break;
-            }
             const image = getImage(db, msg.imageId);
             if (!image || image.adventure_id !== adventureId) {
               refuse(ws, "Image not found");
@@ -610,10 +590,6 @@ export function createWsHandlers(deps: ServerDeps) {
           }
 
           case "map:start_point:lock": {
-            if (conn.role !== "gm") {
-              refuse(ws, "Only GM can lock the start point");
-              break;
-            }
             const image = getImage(db, msg.imageId);
             if (!image || image.adventure_id !== adventureId) {
               refuse(ws, "Image not found");
@@ -636,10 +612,6 @@ export function createWsHandlers(deps: ServerDeps) {
           }
 
           case "player:remove": {
-            if (conn.role !== "gm") {
-              refuse(ws, "Only GM can remove players");
-              break;
-            }
             const target = getAdventureToken(db, adventureId, msg.tokenId);
             if (!target) {
               refuse(ws, "Token not found");
@@ -664,7 +636,6 @@ export function createWsHandlers(deps: ServerDeps) {
           }
 
           case "fog:action:end": {
-            if (conn.role !== "gm") break;
             if (!imageBelongsToAdventure(db, msg.imageId, adventureId)) break;
             const session = fog.peek(msg.imageId);
             if (!session) break;
@@ -676,7 +647,6 @@ export function createWsHandlers(deps: ServerDeps) {
           // History is per page and server-owned, so selecting a page on the board is when the GM's
           // buttons need its state. `historyState` reads what is resident and never loads a mask.
           case "fog:history:query": {
-            if (conn.role !== "gm") break;
             if (!imageBelongsToAdventure(db, msg.imageId, adventureId)) break;
             ws.send(serializeMessage({ type: "fog:history", imageId: msg.imageId, ...fog.historyState(msg.imageId) }));
             break;
@@ -684,10 +654,6 @@ export function createWsHandlers(deps: ServerDeps) {
 
           case "fog:undo":
           case "fog:redo": {
-            if (conn.role !== "gm") {
-              refuse(ws, "Only GM can undo fog strokes");
-              break;
-            }
             if (!imageBelongsToAdventure(db, msg.imageId, adventureId)) {
               refuse(ws, "No such page");
               break;
@@ -715,10 +681,6 @@ export function createWsHandlers(deps: ServerDeps) {
           }
 
           case "gm_token:place": {
-            if (conn.role !== "gm") {
-              refuse(ws, "Only GM can place tokens");
-              break;
-            }
             if (!imageBelongsToAdventure(db, msg.imageId, adventureId)) {
               refuse(ws, "No such page to place token on");
               break;
@@ -739,10 +701,6 @@ export function createWsHandlers(deps: ServerDeps) {
           }
 
           case "gm_token:remove": {
-            if (conn.role !== "gm") {
-              refuse(ws, "Only GM can remove GM tokens");
-              break;
-            }
             const target = getAdventureToken(db, adventureId, msg.tokenId);
             if (!target || target.token_type === 'player') {
               refuse(ws, "GM token not found");
@@ -755,10 +713,6 @@ export function createWsHandlers(deps: ServerDeps) {
           }
 
           case "gm_token:rename": {
-            if (conn.role !== "gm") {
-              refuse(ws, "Only GM can rename GM tokens");
-              break;
-            }
             const target = getAdventureToken(db, adventureId, msg.tokenId);
             if (!target || target.token_type === 'player') {
               // A player token is refused here rather than filtered by the caller: its name is half
@@ -779,10 +733,6 @@ export function createWsHandlers(deps: ServerDeps) {
           }
 
           case "gm_token:state": {
-            if (conn.role !== "gm") {
-              refuse(ws, "Only GM can set a token state");
-              break;
-            }
             const target = getAdventureToken(db, adventureId, msg.tokenId);
             if (!target) {
               refuse(ws, "Token not found");
@@ -866,10 +816,6 @@ export function createWsHandlers(deps: ServerDeps) {
           }
 
           case "declaration:clear": {
-            if (conn.role !== "gm") {
-              refuse(ws, "Only GM can clear the table");
-              break;
-            }
             const liveImageId = presentedPage(db, adventureId);
             if (!liveImageId) {
               refuse(ws, "Nothing is on the table");

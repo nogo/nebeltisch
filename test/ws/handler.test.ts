@@ -1048,6 +1048,43 @@ describe("WebSocket handler", () => {
     expect(err.message).toContain("GM");
   });
 
+  // Listed here rather than read from `SENDERS`, so marking one of these `anyone` by mistake fails.
+  it("a player is refused every GM message, before any handler reads it", async () => {
+    const player = track(
+      await connectWS(ts.wsUrl, { adventureId, role: "player", playerLink, playerName: "Mallory", playerColor: "#123456" })
+    );
+    await waitForMessage(player, "joined");
+
+    const stroke = { x: 10, y: 10, radius: 20, mode: "reveal" };
+    const gmOnly = [
+      { type: "fog:stroke", imageId, stroke },
+      { type: "fog:stroke:batch", imageId, strokes: [stroke] },
+      { type: "fog:action:end", imageId },
+      { type: "fog:undo", imageId },
+      { type: "fog:redo", imageId },
+      { type: "fog:history:query", imageId },
+      { type: "map:switch", imageId },
+      { type: "map:unpresent" },
+      { type: "player:remove", tokenId: "some-token" },
+      { type: "map:start_point", imageId, x: 1, y: 1 },
+      { type: "map:start_point:lock", imageId, locked: true },
+      { type: "settings:update", tokenSize: 30 },
+      { type: "gm_token:place", imageId, name: "Ork", tokenType: "monster", x: 1, y: 1 },
+      { type: "gm_token:remove", tokenId: "some-token" },
+      { type: "gm_token:rename", tokenId: "some-token", name: "Ork" },
+      { type: "gm_token:state", tokenId: "some-token", state: "dead" },
+      { type: "declaration:clear" },
+    ];
+    for (const message of gmOnly) {
+      const refused = waitForMessage(player, "error");
+      player.send(JSON.stringify(message));
+      expect({ type: message.type, error: (await refused).message }).toEqual({
+        type: message.type,
+        error: "Only the GM can do that",
+      });
+    }
+  });
+
   // ---- Preparing a page the party is not looking at (#51) ----
   //
   // One rule carries the whole story: the server applies an edit to whichever page the message

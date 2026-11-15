@@ -311,7 +311,7 @@ Fog also proved the second half of the rule: **a feature can change what "grows"
 
 `fog:stroke:batch` and similar messages carry unbounded arrays that are replayed server-side. Validate shape and cap length.
 
-`parseMessage` holds the shape of every client message in one table, `SHAPES` in `ws/messages.ts`, and a message type or field missing from it is a compile error. A field of the wrong type is refused there, before a handler or SQLite sees it — one such field from a player used to exit the process. Handlers keep the rules that need state: who may send it, and whether a number makes sense for the table.
+`parseMessage` holds the shape of every client message in one table, `SHAPES` in `ws/messages.ts`, and a message type or field missing from it is a compile error. A field of the wrong type is refused there, before a handler or SQLite sees it — one such field from a player used to exit the process. Which role may send each message is a second table beside it, `SENDERS`, checked once before any handler runs. Handlers keep the rules that need state: whether this sender owns the token or declaration it names, and whether a number makes sense for the table.
 
 ### 10. Verify against reality before building on an assumption
 
