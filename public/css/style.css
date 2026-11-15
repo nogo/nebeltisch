@@ -6,6 +6,8 @@ body {
   color: #e0e0e0;
   height: 100vh;
   overflow: hidden;
+  /* Two quick taps on Undo must not zoom the page on a tablet. Pinch-zoom stays allowed. */
+  touch-action: manipulation;
 }
 
 /* ── Fog ambient background ── */
@@ -309,6 +311,15 @@ span.adventure-face { border-bottom: 1px dashed rgba(42, 42, 74, 0.9); }
   background: #080810;
   overflow: hidden;
   touch-action: none;
+  /* A long press pings; on iPad it would also select text or open the image callout. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+/* iOS will not let anyone type into a field under `user-select: none`: the damage and rename inputs. */
+#canvas-area input {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* ── Floating control base ── */
@@ -362,7 +373,7 @@ span.adventure-face { border-bottom: 1px dashed rgba(42, 42, 74, 0.9); }
   flex: 0 1 auto;
   margin-right: auto;
   min-width: 0;
-  height: 34px;
+  height: 44px;
   padding: 0 8px;
   margin-left: -8px;
   background: transparent;
@@ -378,8 +389,8 @@ span.adventure-face { border-bottom: 1px dashed rgba(42, 42, 74, 0.9); }
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   margin-left: -8px;
   border-radius: 8px;
   color: inherit;
@@ -514,7 +525,7 @@ span.adventure-face { border-bottom: 1px dashed rgba(42, 42, 74, 0.9); }
 }
 .tp-type-toggle button {
   flex: 1;
-  height: 30px;
+  height: 44px;
   background: transparent;
   border: 1px solid #333;
   border-radius: 6px;
@@ -529,7 +540,7 @@ span.adventure-face { border-bottom: 1px dashed rgba(42, 42, 74, 0.9); }
   color: #fff;
 }
 #tp-name {
-  height: 32px;
+  height: 44px;
   padding: 0 8px;
   background: rgba(13, 13, 26, 0.8);
   border: 1px solid rgba(42, 42, 74, 0.6);
@@ -547,7 +558,7 @@ span.adventure-face { border-bottom: 1px dashed rgba(42, 42, 74, 0.9); }
 }
 .tp-actions button {
   flex: 1;
-  height: 30px;
+  height: 44px;
   border: none;
   border-radius: 6px;
   cursor: pointer;
@@ -765,7 +776,7 @@ body.painting-armed .board-page { cursor: crosshair; }
   border-radius: 8px;
   padding: 0 12px;
   /* 44pt is the tap target; the counter-scale keeps this honest at every zoom (principle 7). */
-  min-height: 32px;
+  min-height: 44px;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -786,7 +797,7 @@ body.painting-armed .board-page { cursor: crosshair; }
   align-items: center;
   justify-content: center;
   padding: 0;
-  min-width: 34px;
+  min-width: 44px;
 }
 /* Waiting for its second press. Same red as the page's Delete, which is the same promise. */
 .anchored-menu-item.armed {
@@ -815,8 +826,8 @@ body.painting-armed .board-page { cursor: crosshair; }
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 8px;
   padding: 0 10px;
-  /* Same 44pt-derived floor as the items beside it: this one is a tap target too. */
-  min-height: 32px;
+  /* Same 44pt floor as the items beside it: this one is a tap target too. */
+  min-height: 44px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -845,7 +856,7 @@ body.painting-armed .board-page { cursor: crosshair; }
 .anchored-menu-label.editable:hover svg { opacity: 1; }
 .anchored-menu-input {
   width: 140px;
-  min-height: 32px;
+  min-height: 44px;
   background: rgba(18, 18, 36, 0.97);
   border: 1px solid rgba(74, 74, 255, 0.6);
   border-radius: 8px;
@@ -920,7 +931,7 @@ body.painting-armed .board-page { cursor: crosshair; }
 
 #toolbox button,
 #toolbox label.tb-icon-btn {
-  height: 38px;
+  height: 44px;
   padding: 0 11px;
   background: transparent;
   border: none;
