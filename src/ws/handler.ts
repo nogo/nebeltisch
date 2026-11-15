@@ -15,7 +15,6 @@ import {
   getConnectionsForAdventure,
   getSocketsForToken,
   getSocketsForAdventure,
-  getGmWsForAdventure,
   getGmSocketsForAdventure,
 } from "./connections";
 import { openDeclaration, getDeclaration, getDeclarationsByImage, getResolvedByImage, deleteDeclaration, answerDeclaration, setDeclarationDamage } from "../db/declarations";
@@ -85,12 +84,9 @@ function buildRoster(
     }));
 }
 
-function sendRosterToGm(db: Database, adventureId: string): void {
-  const gmWs = getGmWsForAdventure(adventureId);
-  if (!gmWs) return;
-  gmWs.send(
-    serializeMessage({ type: "player:roster", players: buildRoster(db, adventureId) })
-  );
+/** Every GM board on the adventure: one GM on two devices, or several GMs sharing it. */
+function sendRosterToGms(db: Database, adventureId: string): void {
+  sendToGms(adventureId, serializeMessage({ type: "player:roster", players: buildRoster(db, adventureId) }));
 }
 
 /** Answers a message the server will not act on: the sender alone hears why, and nothing changes. */
@@ -379,7 +375,7 @@ export function createWsHandlers(deps: ServerDeps) {
         // If reconnecting (tokenIsNew === false), token is already in other clients' state
 
         // Update GM roster to show this player as online
-        sendRosterToGm(db, adventureId);
+        sendRosterToGms(db, adventureId);
       }
     },
 
@@ -663,7 +659,7 @@ export function createWsHandlers(deps: ServerDeps) {
             ws.publish(topic, serializeMessage({ type: "token:removed", tokenId: msg.tokenId }));
 
             // Send updated roster after deletion
-            sendRosterToGm(db, adventureId);
+            sendRosterToGms(db, adventureId);
             break;
           }
 
@@ -996,7 +992,7 @@ export function createWsHandlers(deps: ServerDeps) {
 
       if (info.role === "player") {
         // Update GM roster to show this player as offline
-        sendRosterToGm(db, info.adventureId);
+        sendRosterToGms(db, info.adventureId);
       }
     },
   };

@@ -45,15 +45,6 @@ export function getConnectionsForAdventure(adventureId: string): ConnectionInfo[
   return result;
 }
 
-export function getGmWsForAdventure(
-  adventureId: string
-): ServerWebSocket<WsData> | undefined {
-  for (const [ws, info] of connections) {
-    if (info.adventureId === adventureId && info.role === "gm") return ws;
-  }
-  return undefined;
-}
-
 export function getGmSocketsForAdventure(
   adventureId: string
 ): ServerWebSocket<WsData>[] {

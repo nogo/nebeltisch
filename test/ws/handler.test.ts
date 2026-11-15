@@ -2663,6 +2663,30 @@ describe("WebSocket handler", () => {
       ]);
     });
 
+    it("every GM board hears the roster, not only the first one opened", async () => {
+      const desktop = await connectGm();
+      const tablet = await connectGm();
+
+      // Each board is also sent an empty roster when it connects, so wait for the one naming Alice.
+      const rosterWithAlice = (gm: WebSocket) =>
+        new Promise<any>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("No roster named Alice")), 3000);
+          gm.addEventListener("message", function listen(event) {
+            const msg = JSON.parse(event.data as string);
+            if (msg.type !== "player:roster" || msg.players.length === 0) return;
+            clearTimeout(timer);
+            gm.removeEventListener("message", listen);
+            resolve(msg);
+          });
+        });
+      const onDesktop = rosterWithAlice(desktop);
+      const onTablet = rosterWithAlice(tablet);
+      const alice = await connectPlayer("Alice");
+      for (const roster of [await onDesktop, await onTablet]) {
+        expect(roster.players).toEqual([{ tokenId: alice.tokenId, name: "Alice", color: "#ff0000", online: true }]);
+      }
+    });
+
     it("two players joining one after the other do not land on the same spot", async () => {
       const alice = await connectPlayer("Alice");
       const bob = await connectPlayer("Bob");
