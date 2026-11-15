@@ -703,6 +703,56 @@ describe("WebSocket handler", () => {
     expect(Math.hypot(mine.x - 700, mine.y - 500)).toBeLessThanOrEqual(ringRadius(1, tokenSize) + 1);
   });
 
+  /** A PNG header and nothing else: enough for the size to be read from the file, as on upload. */
+  async function unsizedPage(width: number, height: number): Promise<string> {
+    const header = Buffer.alloc(24);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(header, 0);
+    header.writeUInt32BE(width, 16);
+    header.writeUInt32BE(height, 20);
+    const filename = `unsized-${crypto.randomUUID()}.png`;
+    await Bun.write(join(ts.uploadsDir, filename), header);
+    return createImageRecord(ts.db, { adventureId, filename, originalName: filename, width: 0, height: 0 }).id;
+  }
+
+  async function gmAndPlayerOnTable() {
+    ts.db.run(`UPDATE adventures SET active_image_id = ? WHERE id = ?`, [imageId, adventureId]);
+    const gm = track(await connectWS(ts.wsUrl, { adventureId, role: "gm" }, gmCookie));
+    await waitForMessage(gm, "joined");
+    const player = track(
+      await connectWS(ts.wsUrl, { adventureId, role: "player", playerLink, playerName: "Walker", playerColor: "#00ff00" })
+    );
+    const joined = await waitForMessage(player, "joined");
+    return { gm, player, tokenId: joined.yourTokenId as string };
+  }
+
+  it("switching to a page whose size was never stored lands the party on its start point", async () => {
+    const unsized = await unsizedPage(1000, 800);
+    ts.db.run(`UPDATE images SET start_x = 700, start_y = 500 WHERE id = ?`, [unsized]);
+    const { gm, tokenId } = await gmAndPlayerOnTable();
+
+    const switched = waitForMessage(gm, "map:switched");
+    gm.send(JSON.stringify({ type: "map:switch", imageId: unsized }));
+    const walker = (await switched).playerTokens.find((t: { id: string }) => t.id === tokenId);
+    const tokenSize = getAdventure(ts.db, adventureId)!.token_size;
+    expect(Math.hypot(walker.x - 700, walker.y - 500)).toBeLessThanOrEqual(ringRadius(1, tokenSize) + 1);
+    // Repaired in the database, so the next reader does not read the file again.
+    expect(getImage(ts.db, unsized)).toMatchObject({ width: 1000, height: 800 });
+  });
+
+  it("switching to a page whose size cannot be read leaves the party where it stood", async () => {
+    // A GIF: stored 0x0 and never parsed, so there is no page to land the party on (#10).
+    const unreadable = createImageRecord(ts.db, {
+      adventureId, filename: "map.gif", originalName: "map.gif", width: 0, height: 0,
+    }).id;
+    const { gm, tokenId } = await gmAndPlayerOnTable();
+    const before = getToken(ts.db, tokenId)!;
+
+    const switched = waitForMessage(gm, "map:switched");
+    gm.send(JSON.stringify({ type: "map:switch", imageId: unreadable }));
+    const walker = (await switched).playerTokens.find((t: { id: string }) => t.id === tokenId);
+    expect({ x: walker.x, y: walker.y }).toEqual({ x: before.x, y: before.y });
+  });
+
   it("Painting a map whose dimensions never parsed is refused, not fatal", async () => {
     // The upload gate accepts any image/*, but only PNG, JPEG and WebP headers
     // are parsed, so an unsupported format is stored 0x0 (#10). Opening its mask
