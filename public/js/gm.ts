@@ -788,8 +788,9 @@ function updateToolAvailability() {
   // pings belong to the presented one: the party is not standing on a page in preparation, and a
   // ping is someone pointing at what is actually on the table.
   const live = isLivePageSelected();
-  gmTokenCtrl.element.hidden = !ready;
-  tokenCtrl.element.hidden = !live;
+  // SVG has no `hidden` property, and the UA rule for the attribute only covers HTML.
+  gmTokenCtrl.element.style.display = ready ? '' : 'none';
+  tokenCtrl.element.style.display = live ? '' : 'none';
   pingCtrl.element.hidden = !live;
   if (!ready) {
     setArmed(false);

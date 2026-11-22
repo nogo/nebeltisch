@@ -27,8 +27,8 @@ export interface TokenPip {
 }
 
 export interface TokenController {
-  /** The layer's own canvas, so a caller can hide it without clearing the tokens it holds. */
-  element: HTMLCanvasElement;
+  /** The layer's own element, so a caller can hide it without clearing the tokens it holds. */
+  element: SVGSVGElement;
   addToken(token: TokenData): void;
   removeToken(tokenId: string): void;
   renameToken(tokenId: string, name: string): void;
@@ -89,39 +89,62 @@ function pipAwaitsNumber(pip: TokenPip): boolean {
   return pip.owed && pip.state === 'not_parried' && pip.damage === null;
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** One SVG element with its attributes set. Numbers are written as they are; the viewBox is image pixels. */
+function svg<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string | number>,
+  ...children: SVGElement[]
+): SVGElementTagNameMap[K] {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
+  node.append(...children);
+  return node;
+}
+
+/**
+ * Text outlined dark under a white fill, so it holds on a light map and a dark one alike.
+ * `paint-order` puts the outline behind the fill, so the outline never eats into the glyph.
+ */
+function outlinedText(
+  content: string,
+  attrs: Record<string, string | number>,
+  outline: number
+): SVGTextElement {
+  const text = svg('text', {
+    'text-anchor': 'middle',
+    'font-family': 'system-ui, sans-serif',
+    'font-weight': 'bold',
+    fill: '#ffffff',
+    stroke: 'rgba(0,0,0,0.85)',
+    'stroke-width': outline,
+    'stroke-linejoin': 'round',
+    'paint-order': 'stroke',
+    ...attrs,
+  });
+  text.textContent = content;
+  return text;
+}
+
 /**
  * The shape half of a state: a bar through an unconscious token, a cross through a dead one.
  *
  * Outlined the way the name label is, so it holds on a light map and a dark one alike, and sized
  * off the radius so it survives the adventure's token size being anything.
  */
-function drawStateGlyph(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  r: number,
-  state: 'unconscious' | 'dead'
-): void {
+function stateGlyph(x: number, y: number, r: number, state: 'unconscious' | 'dead'): SVGGElement {
   const reach = r * 0.55;
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  if (state === 'dead') {
-    ctx.moveTo(x - reach, y - reach);
-    ctx.lineTo(x + reach, y + reach);
-    ctx.moveTo(x + reach, y - reach);
-    ctx.lineTo(x - reach, y + reach);
-  } else {
-    ctx.moveTo(x - reach, y);
-    ctx.lineTo(x + reach, y);
-  }
-  ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-  ctx.lineWidth = Math.max(4, r * 0.34);
-  ctx.stroke();
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = Math.max(2, r * 0.18);
-  ctx.stroke();
-  ctx.restore();
+  const d =
+    state === 'dead'
+      ? `M${x - reach} ${y - reach}L${x + reach} ${y + reach}M${x + reach} ${y - reach}L${x - reach} ${y + reach}`
+      : `M${x - reach} ${y}L${x + reach} ${y}`;
+  return svg(
+    'g',
+    { fill: 'none', 'stroke-linecap': 'round' },
+    svg('path', { d, stroke: 'rgba(0,0,0,0.85)', 'stroke-width': Math.max(4, r * 0.34) }),
+    svg('path', { d, stroke: '#ffffff', 'stroke-width': Math.max(2, r * 0.18) })
+  );
 }
 
 /**
@@ -166,20 +189,16 @@ function pipLayout(
   return spots;
 }
 
-function drawPips(
-  ctx: CanvasRenderingContext2D,
+function pipsGroup(
   x: number,
   y: number,
   r: number,
   scale: number,
   pips: TokenPip[],
   phase: number
-): void {
+): SVGGElement {
   const spots = pipLayout(x, y, r, scale, pips.length);
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineJoin = 'round';
+  const group = svg('g', {});
   pips.forEach((pip, i) => {
     const { x: px, y: py, radius: base } = spots[i]!;
     // A pip owing a number breathes in place rather than blinking: the number is going here, and
@@ -187,37 +206,39 @@ function drawPips(
     const pipR = pipAwaitsNumber(pip) ? base * (1 + 0.22 * phase) : base;
     const parried = pip.state === 'parried';
 
-    ctx.beginPath();
-    ctx.arc(px, py, pipR, 0, Math.PI * 2);
-    ctx.fillStyle = parried ? 'rgba(12,12,24,0.88)' : pip.color;
-    ctx.fill();
     // Dark then bright, the way the name label is outlined: a player's colour has to hold on a
     // light map and a dark one alike.
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = Math.max(2, pipR * 0.4);
-    ctx.stroke();
-    ctx.strokeStyle = parried ? pip.color : '#ffffff';
-    ctx.lineWidth = Math.max(1, pipR * 0.22);
-    ctx.stroke();
+    group.append(
+      svg('circle', {
+        cx: px, cy: py, r: pipR,
+        fill: parried ? 'rgba(12,12,24,0.88)' : pip.color,
+        stroke: 'rgba(0,0,0,0.55)',
+        'stroke-width': Math.max(2, pipR * 0.4),
+      }),
+      svg('circle', {
+        cx: px, cy: py, r: pipR,
+        fill: 'none',
+        stroke: parried ? pip.color : '#ffffff',
+        'stroke-width': Math.max(1, pipR * 0.22),
+      })
+    );
 
     if (pip.state !== 'not_parried') return;
     if (pip.damage === null) {
-      ctx.beginPath();
-      ctx.arc(px, py, pipR * 0.34, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(12,12,24,0.85)';
-      ctx.fill();
+      group.append(svg('circle', { cx: px, cy: py, r: pipR * 0.34, fill: 'rgba(12,12,24,0.85)' }));
       return;
     }
     const text = String(pip.damage);
     const size = pipR * (text.length > 2 ? 0.8 : text.length > 1 ? 1.0 : 1.35);
-    ctx.font = `bold ${size}px system-ui, sans-serif`;
-    ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-    ctx.lineWidth = Math.max(2, pipR * 0.28);
-    ctx.strokeText(text, px, py);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(text, px, py);
+    group.append(
+      outlinedText(
+        text,
+        { x: px, y: py, 'font-size': size, 'dominant-baseline': 'central' },
+        Math.max(2, pipR * 0.28)
+      )
+    );
   });
-  ctx.restore();
+  return group;
 }
 
 export function initTokenLayer(
@@ -245,17 +266,19 @@ export function initTokenLayer(
     const scale = getScale();
     return Math.max(getRadius(), MIN_TOUCH_PX / (scale > 0 ? scale : 1));
   }
-  const canvas = document.createElement('canvas');
-  canvas.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;';
+  // Vector, not a canvas: the viewport zooms by CSS transform, and a bitmap the size of the map
+  // turns names and damage numbers to mush at fight zoom. The browser rasterises SVG at the scale
+  // it is shown. The viewBox is image pixels, so token coordinates go in unchanged.
+  const layer = svg('svg', {});
+  layer.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;';
   if (options?.interactive === false) {
-    canvas.style.pointerEvents = 'none';
+    layer.style.pointerEvents = 'none';
   }
   if (options?.insertBefore) {
-    wrapper.insertBefore(canvas, options.insertBefore);
+    wrapper.insertBefore(layer, options.insertBefore);
   } else {
-    wrapper.appendChild(canvas);
+    wrapper.appendChild(layer);
   }
-  const ctx = canvas.getContext('2d')!;
 
   const tokens = new Map<string, TokenData>();
   let ownTokenId: string | null = null;
@@ -321,14 +344,13 @@ export function initTokenLayer(
   function render() {
     const { w, h } = getImageSize();
     if (w === 0 || h === 0) return;
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
-    ctx.clearRect(0, 0, w, h);
+    const viewBox = `0 0 ${w} ${h}`;
+    if (layer.getAttribute('viewBox') !== viewBox) layer.setAttribute('viewBox', viewBox);
 
+    const nodes: SVGElement[] = [];
     for (const token of tokens.values()) {
       const r = getRadius();
+      const s = getScale() > 0 ? getScale() : 1;
       const isGmToken = token.token_type === 'monster' || token.token_type === 'npc';
       const down = token.state !== 'alive';
 
@@ -336,81 +358,77 @@ export function initTokenLayer(
       // An open attack on this token is an answer its owner owes, and the answer is about the
       // token, so the token is what breathes.
       if (pips && pips.some((pip) => pip.owed && pip.state === 'open')) {
-        const s = getScale() > 0 ? getScale() : 1;
         const phase = pulsePhase();
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(token.x, token.y, r + (4 + 10 * phase) / s, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(255,255,255,${0.5 * (1 - phase) + 0.12})`;
-        ctx.lineWidth = 2.5 / s;
-        ctx.stroke();
-        ctx.restore();
+        nodes.push(svg('circle', {
+          cx: token.x, cy: token.y, r: r + (4 + 10 * phase) / s,
+          fill: 'none',
+          stroke: `rgba(255,255,255,${0.5 * (1 - phase) + 0.12})`,
+          'stroke-width': 2.5 / s,
+        }));
       }
 
       if ((dragging && pressCanMove && token.id === dragTokenId) || token.id === selectedTokenId) {
-        const s = getScale() > 0 ? getScale() : 1;
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(token.x, token.y, r + HELD_HALO_PX / s, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-        ctx.lineWidth = 2 / s;
-        ctx.stroke();
-        ctx.restore();
+        nodes.push(svg('circle', {
+          cx: token.x, cy: token.y, r: r + HELD_HALO_PX / s,
+          fill: 'none',
+          stroke: 'rgba(255,255,255,0.85)',
+          'stroke-width': 2 / s,
+        }));
       }
 
-      ctx.save();
       // State is shape and weight, never hue: the colour is the only thing on the map that says
       // whose token this is, and greying a dead one out would spend it to say something else.
-      ctx.globalAlpha = token.state === 'dead' ? 0.45 : token.state === 'unconscious' ? 0.65 : 1;
-      ctx.beginPath();
-      ctx.arc(token.x, token.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = token.color;
-      ctx.fill();
-
+      const body = svg('g', {
+        opacity: token.state === 'dead' ? 0.45 : token.state === 'unconscious' ? 0.65 : 1,
+      });
+      const circle = svg('circle', { cx: token.x, cy: token.y, r, fill: token.color });
+      body.append(circle);
       if (isGmToken) {
-        ctx.setLineDash([3, 3]);
-        ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        ctx.setLineDash([]);
+        circle.setAttribute('stroke', 'rgba(255,255,255,0.6)');
+        circle.setAttribute('stroke-width', '1.5');
+        circle.setAttribute('stroke-dasharray', '3 3');
         // Type letter inside circle. The state glyph takes this spot when there is one: monster or
         // NPC is still read off the dashed ring and the name, and the state is the news.
         if (!down) {
-          ctx.fillStyle = 'rgba(255,255,255,0.9)';
-          ctx.font = `bold ${Math.max(10, r * 0.7)}px system-ui, sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(token.token_type === 'monster' ? 'M' : 'N', token.x, token.y);
+          const letter = svg('text', {
+            x: token.x, y: token.y,
+            'text-anchor': 'middle',
+            'dominant-baseline': 'central',
+            'font-family': 'system-ui, sans-serif',
+            'font-weight': 'bold',
+            'font-size': Math.max(10, r * 0.7),
+            fill: 'rgba(255,255,255,0.9)',
+          });
+          letter.textContent = token.token_type === 'monster' ? 'M' : 'N';
+          body.append(letter);
         }
       } else if (token.id === ownTokenId) {
-        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-        ctx.lineWidth = 2;
-        ctx.stroke();
+        circle.setAttribute('stroke', 'rgba(255,255,255,0.9)');
+        circle.setAttribute('stroke-width', '2');
       }
-      ctx.restore();
+      nodes.push(body);
 
       // Full strength over the faded circle: the fade says "out of the fight", the glyph says
       // which kind of out, and at fight zoom a fade on its own is a guess.
-      if (token.state !== 'alive') drawStateGlyph(ctx, token.x, token.y, r, token.state);
+      if (token.state !== 'alive') nodes.push(stateGlyph(token.x, token.y, r, token.state));
 
       if (pips && pips.length > 0) {
-        drawPips(ctx, token.x, token.y, r, getScale() > 0 ? getScale() : 1, pips, pulsePhase());
+        nodes.push(pipsGroup(token.x, token.y, r, s, pips, pulsePhase()));
       }
 
       // Name label below circle
-      ctx.save();
-      ctx.font = `bold ${FONT_SIZE}px system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      const labelY = token.y + r + 3;
-      ctx.strokeStyle = 'rgba(0,0,0,0.8)';
-      ctx.lineWidth = 3;
-      ctx.lineJoin = 'round';
-      ctx.strokeText(token.name, token.x, labelY);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(token.name, token.x, labelY);
-      ctx.restore();
+      nodes.push(outlinedText(
+        token.name,
+        {
+          x: token.x, y: token.y + r + 3,
+          'font-size': FONT_SIZE,
+          'dominant-baseline': 'hanging',
+          stroke: 'rgba(0,0,0,0.8)',
+        },
+        3
+      ));
     }
+    layer.replaceChildren(...nodes);
   }
 
   // Drag state
@@ -428,7 +446,7 @@ export function initTokenLayer(
   const MOVE_INTERVAL = 1000 / 30;
 
   return {
-    element: canvas,
+    element: layer,
 
     addToken(token: TokenData) {
       tokens.set(token.id, { ...token });
