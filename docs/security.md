@@ -35,14 +35,10 @@ Seen in `~/Development/infrastructure/rivendell/config.yml` (stack `nebeltisch`)
 - Host `rivendell`, Hetzner CAX11, 4 GB RAM, shared with other stacks. Deployed by herald from `main`, domain `adventure.ctl.wtf`, behind caddy-docker-proxy with TLS.
 - Caddy label `caddy.basic_auth: "*"` with one user: the whole site is behind one shared login.
 - `compose.yml` runs read-only, `cap_drop: ALL`, `no-new-privileges`, `restart: unless-stopped`, no memory limit.
-- `compose.yml` publishes `${PORT:-3000}:3000` on all host interfaces.
+- `compose.yml` publishes port 3000 on `127.0.0.1` only, so nothing reaches the app past Caddy's basic auth. herald 5.0 refuses an app repo port on all interfaces.
 
 ## Accepted risks
 
 - **No rate limit on login or recovery.** Basic auth stands in front, and argon2 makes each guess cost about 90 ms. Real at public launch.
 - **Plaintext GM passwords in backups** taken before the accounts release. The live database has none (`docs/architecture.md`, migrations).
 - **A player link plus a name is the player's identity** (`ws/handler.ts:222`). Anyone with the link who types another player's name takes over that token. Intended: it is how a player rejoins from a bookmark.
-
-## Unverified
-
-- Does a Hetzner cloud firewall, or anything else, block port 3000 on rivendell? If not, `http://91.99.92.151:3000` reaches the app without basic auth, and every "Anonymous visitor" line above is wrong.

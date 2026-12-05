@@ -1,8 +1,10 @@
 services:
   nebeltisch:
     build: .
+    # Loopback only: on a server, Caddy reaches the container over its own
+    # network; a port on every interface would bypass Caddy's basic auth.
     ports:
-      - "${PORT:-3000}:3000"
+      - "127.0.0.1:${PORT:-3000}:3000"
     volumes:
       - nebeltisch-data:/app/data
     environment:
